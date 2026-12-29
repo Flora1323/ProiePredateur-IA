@@ -4,7 +4,8 @@ import pygame
 from environment import (
     creer_terrain_lisse, ARIDE, PRAIRIE, FORET,
     creer_nourriture, faire_repousser, NOURRITURE_MAX,
-    Meteo, mettre_a_jour_meteo, EAU
+    Meteo, mettre_a_jour_meteo, EAU,
+    creer_relief, placer_lacs, mettre_a_jour_part_eau, PART_EAU_NORMALE,
 )
 from agents import Lapin, Renard, est_libre
 
@@ -39,7 +40,10 @@ pygame.init()
 horloge = pygame.time.Clock()
 fenetre = pygame.display.set_mode((LARGEUR * TAILLE_CASE, HAUTEUR * TAILLE_CASE))
 
-terrain = creer_terrain_lisse(LARGEUR, HAUTEUR)
+terrain_sec = creer_terrain_lisse(LARGEUR, HAUTEUR)
+relief = creer_relief(LARGEUR, HAUTEUR)
+part_eau = PART_EAU_NORMALE
+terrain = placer_lacs(terrain_sec, relief, part_eau)
 nourriture = creer_nourriture(terrain)
 eau = np.full(terrain.shape, 100.0)
 temperature = 20.0
@@ -78,6 +82,10 @@ while en_cours:
                 meteo = Meteo.SECHERESSE
 
     eau, temperature = mettre_a_jour_meteo(eau, temperature, meteo)
+    part_eau = mettre_a_jour_part_eau(part_eau, meteo)
+    terrain = placer_lacs(terrain_sec, relief, part_eau)
+    for animal in lapins + renards:
+        animal.fuir_inondation(terrain)
     nourriture = faire_repousser(
         nourriture, terrain, meteo.facteur_meteo, eau, temperature
     )

@@ -64,6 +64,13 @@ class Animal:
 
     def est_vivant(self):
         return self.energie > 0 and self.eau > 0
+    
+    def fuir_inondation(self, terrain):
+        if terrain[self.y, self.x] == EAU:
+            cases = np.argwhere(terrain != EAU)
+            y, x = min(cases, key=lambda c: distance(self.x, self.y, c[1], c[0]))
+            self.x = int(x)
+            self.y = int(y)
 
 
 class Lapin(Animal):
@@ -75,6 +82,11 @@ class Lapin(Animal):
             self.avancer_au_hasard(terrain)
         self.energie -= 2 + calcul_penalite_energie_temperature(temperature)
         self.eau -= 1
+        
+    def manger(self, nourriture):
+        quantite = min(10, nourriture[self.y, self.x])
+        nourriture[self.y, self.x] -= quantite
+        self.energie += quantite
 
 class Renard(Animal):
     def agir(self, lapins, terrain, temperature=TEMPERATURE_OPTIMALE):

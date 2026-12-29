@@ -34,7 +34,18 @@ def creer_terrain(largeur, hauteur):
     return terrain
 
 
-def creer_terrain_lisse(largeur, hauteur, passes=5, part_eau=0.06): # 6% de la carte est de l'eau
+PART_EAU_NORMALE = 0.06    # 6 % de la carte
+VITESSE_LACS = 0.0002      # variation maximale par image
+
+# Part de la carte en eau vers laquelle on tend selon la météo
+PART_EAU_CIBLE = {
+    Meteo.PLUIE: 0.12,
+    Meteo.NORMALE: PART_EAU_NORMALE,
+    Meteo.SECHERESSE: 0.01,
+}
+
+
+def creer_terrain_lisse(largeur, hauteur, passes=5):
     bruit = lisser(np.random.rand(hauteur, largeur), passes)
 
     seuil_bas = np.percentile(bruit, 30)
@@ -43,13 +54,23 @@ def creer_terrain_lisse(largeur, hauteur, passes=5, part_eau=0.06): # 6% de la c
     terrain = np.zeros((hauteur, largeur), dtype=int)
     terrain[bruit > seuil_bas] = PRAIRIE
     terrain[bruit > seuil_haut] = FORET
-
-    # Lacs : un second bruit, indépendant, plus lissé pour faire de gros blocs
-    bruit_lacs = lisser(np.random.rand(hauteur, largeur), 8)
-    seuil_lacs = np.percentile(bruit_lacs, part_eau * 100)
-    terrain[bruit_lacs < seuil_lacs] = EAU
-
     return terrain
+
+
+def creer_relief(largeur, hauteur):
+    return lisser(np.random.rand(hauteur, largeur), 8)
+
+
+def placer_lacs(terrain_sec, relief, part_eau):
+    terrain = terrain_sec.copy()
+    seuil = np.percentile(relief, part_eau * 100)
+    terrain[relief < seuil] = EAU
+    return terrain
+
+
+def mettre_a_jour_part_eau(part_eau, meteo):
+    ecart = PART_EAU_CIBLE[meteo] - part_eau
+    return part_eau + np.clip(ecart, -VITESSE_LACS, VITESSE_LACS)
 
 
 def creer_nourriture(terrain):
