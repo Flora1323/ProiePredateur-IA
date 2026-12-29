@@ -1,162 +1,133 @@
-import random
-import numpy as np
 import pygame
-from environment import (
-    creer_terrain_lisse, creer_nourriture, faire_repousser,
-    Meteo, mettre_a_jour_meteo,
-    creer_relief, placer_lacs, mettre_a_jour_part_eau, PART_EAU_NORMALE,
-)
-from agents import Lapin, Renard, est_libre
+from environment import Meteo
+from simulation import Simulation, LARGEUR, HAUTEUR
 from rendu import (
-    TAILLE_CASE, LARGEUR_PANNEAU, creer_decor, dessiner_carte,
-    dessiner_lapin, dessiner_renard, dessiner_panneau, boutons_meteo,
-    EffetsMeteo,
+    TAILLE_CASE, LARGEUR_PANNEAU, EffetsMeteo, creer_decor, dessiner_carte,
+    dessiner_lapin, dessiner_renard, dessiner_panneau, dessiner_accueil, dessiner_pause,
+    boutons_meteo, boutons_commandes, bouton_commencer,
 )
 
-LARGEUR = 60
-HAUTEUR = 40
-TOURS_PAR_SECONDE = 10
-IMAGES_PAR_TOUR = 6        # images dessinees pour glisser d'une case a l'autre
-POPULATION_MAX = 600      # securite pour que la fenetre reste fluide
+IMAGES_PAR_SECONDE = 60
+VITESSES = [2, 5, 10, 20]      # tours par seconde
+VITESSE_DEPART = 2             # position dans la liste, donc 10
 
 LARGEUR_CARTE = LARGEUR * TAILLE_CASE
-
-pygame.init()
-pygame.display.set_caption("Écosystème proie-prédateur")
-horloge = pygame.time.Clock()
-fenetre = pygame.display.set_mode((LARGEUR_CARTE + LARGEUR_PANNEAU, HAUTEUR * TAILLE_CASE))
-
-terrain_sec = creer_terrain_lisse(LARGEUR, HAUTEUR)
-relief = creer_relief(LARGEUR, HAUTEUR)
-part_eau = PART_EAU_NORMALE
-terrain = placer_lacs(terrain_sec, relief, part_eau)
-nourriture = creer_nourriture(terrain)
-decor = creer_decor(LARGEUR, HAUTEUR)
-eau = np.full(terrain.shape, 100.0)
-temperature = 20.0
-meteo = Meteo.NORMALE
-
-tour = 0
-naissances = 0
-historique = []           # une paire (lapins, renards) par tour
-
-fond = pygame.Surface(fenetre.get_size())     # carte + panneau, redessines une fois par tour
-effets = EffetsMeteo(LARGEUR_CARTE, HAUTEUR * TAILLE_CASE)
-image = 0                 # numero de l'image dans le tour en cours
-
-
-def position_libre():
-    while True:
-        x = random.randint(0, LARGEUR - 1)
-        y = random.randint(0, HAUTEUR - 1)
-        if est_libre(x, y, terrain):
-            return x, y
-
-
-def faire_naitre(animaux):
-    # utilise la reproduction des qu'elle existe dans agents.py
-    bebes = []
-    for animal in animaux:
-        if len(animaux) + len(bebes) >= POPULATION_MAX:
-            break
-        if hasattr(animal, "peut_se_reproduire") and animal.peut_se_reproduire():
-            bebes.append(animal.se_reproduire())
-    return bebes
-
-
-lapins = []
-for _ in range(50):
-    x, y = position_libre()
-    lapins.append(Lapin(x, y))
-
-renards = []
-for _ in range(10):
-    x, y = position_libre()
-    renards.append(Renard(x, y))
+HAUTEUR_FENETRE = HAUTEUR * TAILLE_CASE
 
 TOUCHES_METEO = {
     pygame.K_1: Meteo.PLUIE,
     pygame.K_2: Meteo.NORMALE,
     pygame.K_3: Meteo.SECHERESSE,
 }
+TOUCHES_COMMANDES = {
+    pygame.K_SPACE: "pause",
+    pygame.K_LEFT: "moins",
+    pygame.K_RIGHT: "plus",
+    pygame.K_r: "recommencer",
+}
 
-en_cours = True
-while en_cours:
-    # 1. Clavier et souris
-    for evenement in pygame.event.get():
+
+class Application:
+    def __init__(self):
+        pygame.init()
+        pygame.display.set_caption("Écosystème proie-prédateur")
+        self.fenetre = pygame.display.set_mode((LARGEUR_CARTE + LARGEUR_PANNEAU, HAUTEUR_FENETRE))
+        self.horloge = pygame.time.Clock()
+        self.fond = pygame.Surface((LARGEUR_CARTE, HAUTEUR_FENETRE))    # la carte, redessinee a chaque tour
+        self.en_cours = True
+        self.ecran = "accueil"            # "accueil" ou "simulation"
+        self.vitesse = VITESSE_DEPART
+        self.recommencer()
+
+    def recommencer(self):
+        self.simulation = Simulation()
+        self.decor = creer_decor(LARGEUR, HAUTEUR)
+        self.effets = EffetsMeteo(LARGEUR_CARTE, HAUTEUR_FENETRE)
+        self.en_pause = False
+        self.progression = 0.0            # avancement du mouvement, de 0 a 1
+        self.dessiner_fond()
+
+    def dessiner_fond(self):
+        dessiner_carte(self.fond, self.simulation.terrain, self.simulation.nourriture, self.decor)
+
+    # --- Clavier et souris ---
+    def commander(self, commande):
+        if commande == "pause":
+            self.en_pause = not self.en_pause
+        elif commande == "moins":
+            self.vitesse = max(self.vitesse - 1, 0)
+        elif commande == "plus":
+            self.vitesse = min(self.vitesse + 1, len(VITESSES) - 1)
+        elif commande == "recommencer":
+            self.recommencer()
+
+    def gerer_evenement(self, evenement):
         if evenement.type == pygame.QUIT:
-            en_cours = False
-        elif evenement.type == pygame.KEYDOWN and evenement.key in TOUCHES_METEO:
-            meteo = TOUCHES_METEO[evenement.key]
-        elif evenement.type == pygame.MOUSEBUTTONDOWN:
-            for choix, rectangle in boutons_meteo(LARGEUR_CARTE).items():
+            self.en_cours = False
+        elif self.ecran == "accueil":
+            self.gerer_accueil(evenement)
+        elif evenement.type == pygame.KEYDOWN:
+            if evenement.key in TOUCHES_METEO:
+                self.simulation.meteo = TOUCHES_METEO[evenement.key]
+            elif evenement.key in TOUCHES_COMMANDES:
+                self.commander(TOUCHES_COMMANDES[evenement.key])
+            elif evenement.key == pygame.K_ESCAPE:
+                self.recommencer()
+                self.ecran = "accueil"
+        elif evenement.type == pygame.MOUSEBUTTONDOWN and evenement.button == 1:
+            for meteo, rectangle in boutons_meteo(LARGEUR_CARTE).items():
                 if rectangle.collidepoint(evenement.pos):
-                    meteo = choix
+                    self.simulation.meteo = meteo
+            for commande, rectangle in boutons_commandes(LARGEUR_CARTE).items():
+                if rectangle.collidepoint(evenement.pos):
+                    self.commander(commande)
 
-    # 2. Un tour de simulation, seulement quand le mouvement precedent est fini
-    if image == 0:
-        for animal in lapins + renards:
-            animal.ancien_x = animal.x
-            animal.ancien_y = animal.y
-
-        eau, temperature = mettre_a_jour_meteo(eau, temperature, meteo)
-        part_eau = mettre_a_jour_part_eau(part_eau, meteo)
-        terrain = placer_lacs(terrain_sec, relief, part_eau)
-        for animal in lapins + renards:
-            animal.fuir_inondation(terrain)
-        nourriture = faire_repousser(
-            nourriture, terrain, meteo.facteur_meteo, eau, temperature
+    def gerer_accueil(self, evenement):
+        touche = evenement.type == pygame.KEYDOWN and evenement.key in (pygame.K_SPACE, pygame.K_RETURN)
+        clic = (
+            evenement.type == pygame.MOUSEBUTTONDOWN
+            and bouton_commencer(self.fenetre).collidepoint(evenement.pos)
         )
+        if touche or clic:
+            self.ecran = "simulation"
 
-        for lapin in lapins:
-            lapin.agir(terrain, temperature)
-            lapin.manger(nourriture)
-            lapin.boire(terrain)
+    # --- Le temps qui passe ---
+    def mettre_a_jour(self):
+        if self.ecran == "accueil" or self.en_pause:
+            return
+        self.progression += VITESSES[self.vitesse] / IMAGES_PAR_SECONDE
+        if self.progression >= 1:
+            self.progression -= 1
+            self.simulation.avancer()
+            self.dessiner_fond()
+        self.effets.mettre_a_jour(self.simulation.meteo)
 
-        for renard in renards:
-            renard.agir(lapins, terrain, temperature)
-            renard.manger(lapins)
-            renard.boire(terrain)
+    # --- Le dessin ---
+    def dessiner(self):
+        self.fenetre.blit(self.fond, (0, 0))
+        for lapin in self.simulation.lapins:
+            dessiner_lapin(self.fenetre, lapin, self.progression)
+        for renard in self.simulation.renards:
+            dessiner_renard(self.fenetre, renard, self.progression)
+        self.effets.dessiner(self.fenetre)
+        if self.en_pause:
+            dessiner_pause(self.fenetre, LARGEUR_CARTE)
+        dessiner_panneau(
+            self.fenetre, LARGEUR_CARTE, self.simulation, self.en_pause, VITESSES[self.vitesse]
+        )
+        if self.ecran == "accueil":
+            dessiner_accueil(self.fenetre)
+        pygame.display.flip()
 
-        lapins = [lapin for lapin in lapins if lapin.est_vivant()]
-        renards = [renard for renard in renards if renard.est_vivant()]
+    def lancer(self):
+        while self.en_cours:
+            for evenement in pygame.event.get():
+                self.gerer_evenement(evenement)
+            self.mettre_a_jour()
+            self.dessiner()
+            self.horloge.tick(IMAGES_PAR_SECONDE)
+        pygame.quit()
 
-        bebes_lapins = faire_naitre(lapins)
-        bebes_renards = faire_naitre(renards)
-        lapins += bebes_lapins
-        renards += bebes_renards
-        naissances += len(bebes_lapins) + len(bebes_renards)
 
-        tour += 1
-        historique.append((len(lapins), len(renards)))
-        historique = historique[-300:]      # on garde les 300 derniers tours
-
-        dessiner_carte(fond, terrain, nourriture, decor)
-        dessiner_panneau(fond, LARGEUR_CARTE, {
-            "tour": tour,
-            "lapins": len(lapins),
-            "renards": len(renards),
-            "naissances": naissances,
-            "meteo": meteo,
-            "temperature": temperature,
-            "humidite": np.mean(eau),
-            "historique": historique,
-        })
-
-    # 3. Le dessin, a chaque image
-    image += 1
-    progression = image / IMAGES_PAR_TOUR
-    fenetre.blit(fond, (0, 0))
-    for lapin in lapins:
-        dessiner_lapin(fenetre, lapin, progression)
-    for renard in renards:
-        dessiner_renard(fenetre, renard, progression)
-    effets.mettre_a_jour(meteo)
-    effets.dessiner(fenetre)
-    if image == IMAGES_PAR_TOUR:
-        image = 0
-
-    pygame.display.flip()
-    horloge.tick(TOURS_PAR_SECONDE * IMAGES_PAR_TOUR)
-
-pygame.quit()
+if __name__ == "__main__":
+    Application().lancer()

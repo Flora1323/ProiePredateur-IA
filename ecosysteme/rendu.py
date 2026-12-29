@@ -207,52 +207,96 @@ class EffetsMeteo:
         fenetre.blit(self.voile, (0, 0))
 
 
-# --- Le panneau ---
+# --- Textes et boutons ---
+POLICES = {}
+
+
+def police(taille):
+    # on garde chaque police en memoire au lieu de la recharger a chaque image
+    if taille not in POLICES:
+        POLICES[taille] = pygame.font.Font(None, taille)
+    return POLICES[taille]
+
+
 def ecrire(fenetre, texte, x, y, taille=22, couleur=TEXTE):
-    police = pygame.font.Font(None, taille)
-    fenetre.blit(police.render(texte, True, couleur), (x, y))
+    fenetre.blit(police(taille).render(texte, True, couleur), (x, y))
 
 
+def ecrire_centre(fenetre, texte, centre, taille=22, couleur=TEXTE):
+    image = police(taille).render(texte, True, couleur)
+    fenetre.blit(image, image.get_rect(center=centre))
+
+
+def dessiner_bouton(fenetre, rectangle, texte, fond=CARTE_PANNEAU, couleur=TEXTE):
+    if rectangle.collidepoint(pygame.mouse.get_pos()):
+        fond = melanger(fond, (255, 255, 255), 0.12)    # plus clair au survol
+    pygame.draw.rect(fenetre, fond, rectangle, border_radius=8)
+    ecrire_centre(fenetre, texte, rectangle.center, 22, couleur)
+
+
+# --- Le panneau ---
 def boutons_meteo(x_panneau):
     # un rectangle cliquable par meteo
     return {
-        meteo: pygame.Rect(x_panneau + 16, 222 + i * 38, LARGEUR_PANNEAU - 32, 32)
+        meteo: pygame.Rect(x_panneau + 16, 202 + i * 34, LARGEUR_PANNEAU - 32, 30)
         for i, meteo in enumerate(Meteo)
     }
 
 
-def dessiner_panneau(fenetre, x, infos):
-    hauteur = fenetre.get_height()
+def boutons_commandes(x_panneau):
+    x = x_panneau + 16
+    return {
+        "pause": pygame.Rect(x, 532, 100, 32),
+        "moins": pygame.Rect(x + 108, 532, 32, 32),
+        "plus": pygame.Rect(x + 196, 532, 32, 32),
+        "recommencer": pygame.Rect(x, 570, LARGEUR_PANNEAU - 32, 32),
+    }
+
+
+def dessiner_panneau(fenetre, x, simulation, en_pause, vitesse):
     largeur = LARGEUR_PANNEAU - 32
-    pygame.draw.rect(fenetre, FOND, (x, 0, LARGEUR_PANNEAU, hauteur))
-    ecrire(fenetre, "Écosystème", x + 16, 16, 34)
-    ecrire(fenetre, f"Tour {infos['tour']}", x + 16, 44, 20, TEXTE_DOUX)
+    pygame.draw.rect(fenetre, FOND, (x, 0, LARGEUR_PANNEAU, fenetre.get_height()))
+    ecrire(fenetre, "Écosystème", x + 16, 14, 34)
+    ecrire(fenetre, f"Tour {simulation.tour}", x + 16, 42, 20, TEXTE_DOUX)
 
     # populations
     demi = (largeur - 10) // 2
-    compteurs = [("Lapins", infos["lapins"], BLANC_LAPIN), ("Renards", infos["renards"], ORANGE_RENARD)]
+    compteurs = [
+        ("Lapins", len(simulation.lapins), BLANC_LAPIN),
+        ("Renards", len(simulation.renards), ORANGE_RENARD),
+    ]
     for i, (nom, nombre, couleur) in enumerate(compteurs):
         cx = x + 16 + i * (demi + 10)
-        pygame.draw.rect(fenetre, CARTE_PANNEAU, (cx, 70, demi, 74), border_radius=8)
-        ecrire(fenetre, nom, cx + 12, 80, 20, TEXTE_DOUX)
-        ecrire(fenetre, str(nombre), cx + 12, 100, 46, couleur)
-    ecrire(fenetre, f"Naissances : {infos['naissances']}", x + 16, 156, 20, TEXTE_DOUX)
+        pygame.draw.rect(fenetre, CARTE_PANNEAU, (cx, 64, demi, 74), border_radius=8)
+        ecrire(fenetre, nom, cx + 12, 74, 20, TEXTE_DOUX)
+        ecrire(fenetre, str(nombre), cx + 12, 94, 46, couleur)
+    ecrire(fenetre, f"Naissances : {simulation.naissances}", x + 16, 148, 20, TEXTE_DOUX)
 
     # meteo
-    ecrire(fenetre, "Météo", x + 16, 194, 24)
+    ecrire(fenetre, "Météo", x + 16, 178, 24)
     for i, (meteo, rectangle) in enumerate(boutons_meteo(x).items()):
-        active = meteo == infos["meteo"]
-        fond = COULEURS_METEO[meteo] if active else CARTE_PANNEAU
-        pygame.draw.rect(fenetre, fond, rectangle, border_radius=8)
-        ecrire(fenetre, f"{i + 1}   {NOMS_METEO[meteo]}", rectangle.x + 12, rectangle.y + 9, 22,
-               TEXTE if active else TEXTE_DOUX)
-
-    ecrire(fenetre, f"Température : {infos['temperature']:.1f} °C", x + 16, 346, 20, TEXTE_DOUX)
-    ecrire(fenetre, f"Humidité du sol : {infos['humidite']:.0f} %", x + 16, 366, 20, TEXTE_DOUX)
+        active = meteo == simulation.meteo
+        dessiner_bouton(
+            fenetre, rectangle, f"{i + 1}   {NOMS_METEO[meteo]}",
+            COULEURS_METEO[meteo] if active else CARTE_PANNEAU,
+            TEXTE if active else TEXTE_DOUX,
+        )
+    ecrire(fenetre, f"Température : {simulation.temperature:.1f} °C", x + 16, 312, 20, TEXTE_DOUX)
+    ecrire(fenetre, f"Humidité du sol : {np.mean(simulation.eau):.0f} %", x + 16, 331, 20, TEXTE_DOUX)
 
     # courbe
-    ecrire(fenetre, "Populations", x + 16, 404, 24)
-    dessiner_courbes(fenetre, pygame.Rect(x + 16, 430, largeur, hauteur - 446), infos["historique"])
+    ecrire(fenetre, "Populations", x + 16, 360, 24)
+    dessiner_courbes(fenetre, pygame.Rect(x + 16, 382, largeur, 138), simulation.historique)
+
+    # commandes
+    boutons = boutons_commandes(x)
+    dessiner_bouton(fenetre, boutons["pause"], "Reprendre" if en_pause else "Pause")
+    dessiner_bouton(fenetre, boutons["moins"], "-")
+    dessiner_bouton(fenetre, boutons["plus"], "+")
+    ecrire_centre(fenetre, str(vitesse), (x + 184, 542), 24)
+    ecrire_centre(fenetre, "tours/s", (x + 184, 557), 16, TEXTE_DOUX)
+    dessiner_bouton(fenetre, boutons["recommencer"], "Recommencer")
+    ecrire_centre(fenetre, "Échap : retour à l'accueil", (x + LARGEUR_PANNEAU // 2, 620), 18, TEXTE_DOUX)
 
 
 def dessiner_courbes(fenetre, zone, historique):
@@ -272,3 +316,43 @@ def dessiner_courbes(fenetre, zone, historique):
             py = interieur.bottom - valeurs[espece] / maximum * interieur.height
             points.append((px, py))
         pygame.draw.lines(fenetre, couleur, False, points, 2)
+
+
+# --- Accueil et pause ---
+def dessiner_pause(fenetre, largeur_carte):
+    cadre = pygame.Rect(0, 0, 150, 40)
+    cadre.midtop = (largeur_carte // 2, 16)
+    pygame.draw.rect(fenetre, FOND, cadre, border_radius=20)
+    ecrire_centre(fenetre, "En pause", cadre.center, 26)
+
+
+def bouton_commencer(fenetre):
+    rectangle = pygame.Rect(0, 0, 220, 50)
+    rectangle.center = (fenetre.get_width() // 2, 330)
+    return rectangle
+
+
+def dessiner_accueil(fenetre):
+    # un voile sombre sur la carte, puis les textes par-dessus
+    voile = pygame.Surface(fenetre.get_size())
+    voile.fill(FOND)
+    voile.set_alpha(215)
+    fenetre.blit(voile, (0, 0))
+
+    milieu = fenetre.get_width() // 2
+    ecrire_centre(fenetre, "Écosystème artificiel", (milieu, 175), 76)
+    ecrire_centre(fenetre, "Émergence et adaptation dans un système complexe", (milieu, 235), 28, TEXTE_DOUX)
+    dessiner_bouton(fenetre, bouton_commencer(fenetre), "Commencer", COULEURS_METEO[Meteo.NORMALE])
+
+    commandes = [
+        ("Espace", "pause / reprendre"),
+        ("Flèches gauche et droite", "vitesse"),
+        ("1   2   3", "pluie, normale, sécheresse"),
+        ("R", "recommencer avec une nouvelle carte"),
+        ("Échap", "retour à l'accueil"),
+    ]
+    for i, (touche, role) in enumerate(commandes):
+        y = 420 + i * 30
+        image = police(22).render(touche, True, TEXTE)
+        fenetre.blit(image, image.get_rect(topright=(milieu - 20, y)))
+        ecrire(fenetre, role, milieu + 20, y, 22, TEXTE_DOUX)
