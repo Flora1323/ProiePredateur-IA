@@ -1,11 +1,10 @@
 import random
 import numpy as np
-from environment import EAU
+from environment import TEMPERATURE_OPTIMALE, calcul_penalite_energie_temperature, EAU
 
 EAU_MAX = 200
 
-
-def distance(x1, y1, x2, y2):
+def distance(x1, y1, x2, y2): #distance de Manhattan
     return abs(x1 - x2) + abs(y1 - y2)
 
 
@@ -68,23 +67,17 @@ class Animal:
 
 
 class Lapin(Animal):
-    def agir(self, terrain):
+    def agir(self, terrain, temperature=TEMPERATURE_OPTIMALE):
         point_eau = self.eau_visible(terrain)
         if point_eau:
             self.aller_vers(point_eau[0], point_eau[1], terrain)
         else:
             self.avancer_au_hasard(terrain)
-        self.energie -= 2
+        self.energie -= 2 + calcul_penalite_energie_temperature(temperature)
         self.eau -= 1
 
-    def manger(self, nourriture):
-        quantite = min(10, nourriture[self.y, self.x])   # il mange 10 maximum, ou ce qu'il reste
-        nourriture[self.y, self.x] -= quantite           # la case perd ce qu'il a mangé
-        self.energie += quantite                         # le lapin le gagne     
-
-
 class Renard(Animal):
-    def agir(self, lapins, terrain):
+    def agir(self, lapins, terrain, temperature=TEMPERATURE_OPTIMALE):
         point_eau = self.eau_visible(terrain)
         proches = [l for l in lapins if distance(self.x, self.y, l.x, l.y) <= self.vision]
 
@@ -95,7 +88,7 @@ class Renard(Animal):
             self.aller_vers(cible.x, cible.y, terrain)
         else:
             self.avancer_au_hasard(terrain)
-        self.energie -= 1
+        self.energie -= 1 + calcul_penalite_energie_temperature(temperature) # idem pour le renard, il perd de l'énergie à chaque déplacement, plus une pénalité si la température est mauvaise
         self.eau -= 1
 
     def manger(self, lapins):
