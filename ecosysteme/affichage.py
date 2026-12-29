@@ -4,9 +4,7 @@ from environment import (
     creer_terrain_lisse, ARIDE, PRAIRIE, FORET,
     creer_nourriture, faire_repousser, NOURRITURE_MAX, EAU
 )
-from agents import (
-    Lapin, Renard
-)
+from agents import Lapin, Renard, est_libre
 
 COULEURS = {
     ARIDE: (210, 180, 120),
@@ -42,13 +40,23 @@ fenetre = pygame.display.set_mode((LARGEUR * TAILLE_CASE, HAUTEUR * TAILLE_CASE)
 terrain = creer_terrain_lisse(LARGEUR, HAUTEUR)
 nourriture = creer_nourriture(terrain)
 
+def position_libre():
+    while True:
+        x = random.randint(0, LARGEUR - 1)
+        y = random.randint(0, HAUTEUR - 1)
+        if est_libre(x, y, terrain):
+            return x, y
+
+
 lapins = []
-for _ in range(50): #changer le nombre de lapins
-    lapins.append(Lapin(random.randint(0, LARGEUR - 1), random.randint(0, HAUTEUR - 1)))
-    
+for _ in range(50): # change le nbr de lapins
+    x, y = position_libre()
+    lapins.append(Lapin(x, y))
+
 renards = []
 for _ in range(10):
-    renards.append(Renard(random.randint(0, LARGEUR - 1), random.randint(0, HAUTEUR - 1)))
+    x, y = position_libre()
+    renards.append(Renard(x, y))
 
 en_cours = True
 while en_cours:
@@ -66,12 +74,14 @@ while en_cours:
             nourriture[case_y, case_x] = 0
 
     for lapin in lapins:
-        lapin.deplacer_au_hasard(LARGEUR, HAUTEUR)
+        lapin.agir(terrain)
         lapin.manger(nourriture)
+        lapin.boire(terrain)
 
     for renard in renards:
-        renard.agir(lapins, LARGEUR, HAUTEUR)
+        renard.agir(lapins, terrain)
         renard.manger(lapins)
+        renard.boire(terrain)
 
     lapins = [lapin for lapin in lapins if lapin.est_vivant()]
     renards = [renard for renard in renards if renard.est_vivant()]
