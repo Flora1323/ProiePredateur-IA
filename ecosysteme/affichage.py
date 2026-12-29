@@ -1,150 +1,133 @@
-import random
-import numpy as np
 import pygame
-from environment import (
-    creer_terrain_lisse, ARIDE, PRAIRIE, FORET,
-    creer_nourriture, faire_repousser, NOURRITURE_MAX,
-    Meteo, mettre_a_jour_meteo, EAU,
-    creer_relief, placer_lacs, mettre_a_jour_part_eau, PART_EAU_NORMALE,
+from environment import Meteo
+from simulation import Simulation, LARGEUR, HAUTEUR
+from rendu import (
+    TAILLE_CASE, LARGEUR_PANNEAU, EffetsMeteo, creer_decor, dessiner_carte,
+    dessiner_lapin, dessiner_renard, dessiner_panneau, dessiner_accueil, dessiner_pause,
+    boutons_meteo, boutons_commandes, bouton_commencer,
 )
-from agents import Lapin, Renard, est_libre
 
-COULEURS = {
-    ARIDE: (210, 180, 120),
-    PRAIRIE: (120, 200, 80),
-    FORET: (30, 110, 40),
-    EAU: (40, 110, 200),
+IMAGES_PAR_SECONDE = 60
+VITESSES = [2, 5, 10, 20]      # tours par seconde
+VITESSE_DEPART = 2             # position dans la liste, donc 10
+
+LARGEUR_CARTE = LARGEUR * TAILLE_CASE
+HAUTEUR_FENETRE = HAUTEUR * TAILLE_CASE
+
+TOUCHES_METEO = {
+    pygame.K_1: Meteo.PLUIE,
+    pygame.K_2: Meteo.NORMALE,
+    pygame.K_3: Meteo.SECHERESSE,
+}
+TOUCHES_COMMANDES = {
+    pygame.K_SPACE: "pause",
+    pygame.K_LEFT: "moins",
+    pygame.K_RIGHT: "plus",
+    pygame.K_r: "recommencer",
 }
 
-COULEURS_VIDE = {
-    ARIDE: (225, 205, 165),
-    PRAIRIE: (190, 190, 140),
-    FORET: (150, 160, 120),
-    EAU: (40, 110, 200),
-}
 
-TAILLE_CASE = 12
-LARGEUR = 60
-HAUTEUR = 40
+class Application:
+    def __init__(self):
+        pygame.init()
+        pygame.display.set_caption("Écosystème proie-prédateur")
+        self.fenetre = pygame.display.set_mode((LARGEUR_CARTE + LARGEUR_PANNEAU, HAUTEUR_FENETRE))
+        self.horloge = pygame.time.Clock()
+        self.fond = pygame.Surface((LARGEUR_CARTE, HAUTEUR_FENETRE))    # la carte, redessinee a chaque tour
+        self.en_cours = True
+        self.ecran = "accueil"            # "accueil" ou "simulation"
+        self.vitesse = VITESSE_DEPART
+        self.recommencer()
 
+    def recommencer(self):
+        self.simulation = Simulation()
+        self.decor = creer_decor(LARGEUR, HAUTEUR)
+        self.effets = EffetsMeteo(LARGEUR_CARTE, HAUTEUR_FENETRE)
+        self.en_pause = False
+        self.progression = 0.0            # avancement du mouvement, de 0 a 1
+        self.dessiner_fond()
 
-def melanger(c1, c2, ratio): ## permet de définir la couleur que l'on veut afficher en fonction de la quantité de nourriture présente sur la case et couleur lapin/renard
-    return (
-        int(c1[0] + (c2[0] - c1[0]) * ratio),
-        int(c1[1] + (c2[1] - c1[1]) * ratio),
-        int(c1[2] + (c2[2] - c1[2]) * ratio),
-    )
+    def dessiner_fond(self):
+        dessiner_carte(self.fond, self.simulation.terrain, self.simulation.nourriture, self.decor)
 
+    # --- Clavier et souris ---
+    def commander(self, commande):
+        if commande == "pause":
+            self.en_pause = not self.en_pause
+        elif commande == "moins":
+            self.vitesse = max(self.vitesse - 1, 0)
+        elif commande == "plus":
+            self.vitesse = min(self.vitesse + 1, len(VITESSES) - 1)
+        elif commande == "recommencer":
+            self.recommencer()
 
-pygame.init()
-horloge = pygame.time.Clock()
-fenetre = pygame.display.set_mode((LARGEUR * TAILLE_CASE, HAUTEUR * TAILLE_CASE))
-
-terrain_sec = creer_terrain_lisse(LARGEUR, HAUTEUR)
-relief = creer_relief(LARGEUR, HAUTEUR)
-part_eau = PART_EAU_NORMALE
-terrain = placer_lacs(terrain_sec, relief, part_eau)
-nourriture = creer_nourriture(terrain)
-eau = np.full(terrain.shape, 100.0)
-temperature = 20.0
-meteo = Meteo.NORMALE
-police = pygame.font.Font(None, 20)
-
-def position_libre():
-    while True:
-        x = random.randint(0, LARGEUR - 1)
-        y = random.randint(0, HAUTEUR - 1)
-        if est_libre(x, y, terrain):
-            return x, y
-
-
-lapins = []
-for _ in range(50): # change le nbr de lapins
-    x, y = position_libre()
-    lapins.append(Lapin(x, y))
-
-renards = []
-for _ in range(10):
-    x, y = position_libre()
-    renards.append(Renard(x, y))
-
-en_cours = True
-while en_cours:
-    for evenement in pygame.event.get():
+    def gerer_evenement(self, evenement):
         if evenement.type == pygame.QUIT:
-            en_cours = False
+            self.en_cours = False
+        elif self.ecran == "accueil":
+            self.gerer_accueil(evenement)
         elif evenement.type == pygame.KEYDOWN:
-            if evenement.key == pygame.K_1:
-                meteo = Meteo.PLUIE
-            elif evenement.key == pygame.K_2:
-                meteo = Meteo.NORMALE
-            elif evenement.key == pygame.K_3:
-                meteo = Meteo.SECHERESSE
+            if evenement.key in TOUCHES_METEO:
+                self.simulation.meteo = TOUCHES_METEO[evenement.key]
+            elif evenement.key in TOUCHES_COMMANDES:
+                self.commander(TOUCHES_COMMANDES[evenement.key])
+            elif evenement.key == pygame.K_ESCAPE:
+                self.recommencer()
+                self.ecran = "accueil"
+        elif evenement.type == pygame.MOUSEBUTTONDOWN and evenement.button == 1:
+            for meteo, rectangle in boutons_meteo(LARGEUR_CARTE).items():
+                if rectangle.collidepoint(evenement.pos):
+                    self.simulation.meteo = meteo
+            for commande, rectangle in boutons_commandes(LARGEUR_CARTE).items():
+                if rectangle.collidepoint(evenement.pos):
+                    self.commander(commande)
 
-    eau, temperature = mettre_a_jour_meteo(eau, temperature, meteo)
-    part_eau = mettre_a_jour_part_eau(part_eau, meteo)
-    terrain = placer_lacs(terrain_sec, relief, part_eau)
-    for animal in lapins + renards:
-        animal.fuir_inondation(terrain)
-    nourriture = faire_repousser(
-        nourriture, terrain, meteo.facteur_meteo, eau, temperature
-    )
+    def gerer_accueil(self, evenement):
+        touche = evenement.type == pygame.KEYDOWN and evenement.key in (pygame.K_SPACE, pygame.K_RETURN)
+        clic = (
+            evenement.type == pygame.MOUSEBUTTONDOWN
+            and bouton_commencer(self.fenetre).collidepoint(evenement.pos)
+        )
+        if touche or clic:
+            self.ecran = "simulation"
 
-    if pygame.mouse.get_pressed()[0]:
-        mx, my = pygame.mouse.get_pos()
-        case_x = mx // TAILLE_CASE
-        case_y = my // TAILLE_CASE
-        if 0 <= case_x < LARGEUR and 0 <= case_y < HAUTEUR:
-            nourriture[case_y, case_x] = 0
+    # --- Le temps qui passe ---
+    def mettre_a_jour(self):
+        if self.ecran == "accueil" or self.en_pause:
+            return
+        self.progression += VITESSES[self.vitesse] / IMAGES_PAR_SECONDE
+        if self.progression >= 1:
+            self.progression -= 1
+            self.simulation.avancer()
+            self.dessiner_fond()
+        self.effets.mettre_a_jour(self.simulation.meteo)
 
-    for lapin in lapins:
-        lapin.agir(terrain, temperature)
-        lapin.manger(nourriture)
-        lapin.boire(terrain)
+    # --- Le dessin ---
+    def dessiner(self):
+        self.fenetre.blit(self.fond, (0, 0))
+        for lapin in self.simulation.lapins:
+            dessiner_lapin(self.fenetre, lapin, self.progression)
+        for renard in self.simulation.renards:
+            dessiner_renard(self.fenetre, renard, self.progression)
+        self.effets.dessiner(self.fenetre)
+        if self.en_pause:
+            dessiner_pause(self.fenetre, LARGEUR_CARTE)
+        dessiner_panneau(
+            self.fenetre, LARGEUR_CARTE, self.simulation, self.en_pause, VITESSES[self.vitesse]
+        )
+        if self.ecran == "accueil":
+            dessiner_accueil(self.fenetre)
+        pygame.display.flip()
 
-    for renard in renards:
-        renard.agir(lapins, terrain, temperature)
-        renard.manger(lapins)
-        renard.boire(terrain)
+    def lancer(self):
+        while self.en_cours:
+            for evenement in pygame.event.get():
+                self.gerer_evenement(evenement)
+            self.mettre_a_jour()
+            self.dessiner()
+            self.horloge.tick(IMAGES_PAR_SECONDE)
+        pygame.quit()
 
-    lapins = [lapin for lapin in lapins if lapin.est_vivant()]
-    renards = [renard for renard in renards if renard.est_vivant()]
-    print(len(lapins), len(renards))
 
-    fenetre.fill((0, 0, 0))
-    for y in range(HAUTEUR):
-        for x in range(LARGEUR):
-            type_terrain = terrain[y, x]
-            maximum = NOURRITURE_MAX[type_terrain]
-            ratio = nourriture[y, x] / maximum if maximum > 0 else 0
-            couleur = melanger(COULEURS_VIDE[type_terrain], COULEURS[type_terrain], ratio)
-            pygame.draw.rect(fenetre, couleur, (x * TAILLE_CASE, y * TAILLE_CASE, TAILLE_CASE, TAILLE_CASE))
-
-    for lapin in lapins:
-        pixel_x = lapin.x * TAILLE_CASE + TAILLE_CASE // 2
-        pixel_y = lapin.y * TAILLE_CASE + TAILLE_CASE // 2
-        ratio = min(lapin.energie / 100, 1)
-        couleur_lapin = melanger((220, 0, 0), (255, 255, 255), ratio)
-        pygame.draw.circle(fenetre, couleur_lapin, (pixel_x, pixel_y), 4)
-
-    for renard in renards:
-        pixel_x = renard.x * TAILLE_CASE + TAILLE_CASE // 2
-        pixel_y = renard.y * TAILLE_CASE + TAILLE_CASE // 2
-        ratio = min(renard.energie / 100, 1)
-        couleur_renard = melanger((120, 60, 0), (230, 120, 20), ratio)
-        pygame.draw.circle(fenetre, couleur_renard, (pixel_x, pixel_y), 5)
-
-    # Affichage des informations sur la météo
-    meteo_texte = (
-        f"{meteo.nom} - {temperature:.1f} C"
-        f" - Eau moyenne : {np.mean(eau):.0f}%"
-    )
-    aide_texte = "1: Pluie   2: Normale   3: Secheresse"
-    pygame.draw.rect(fenetre, (255, 255, 255), (4, 4, 265, 38))
-    fenetre.blit(police.render(meteo_texte, True, (0, 0, 0)), (8, 6))
-    fenetre.blit(police.render(aide_texte, True, (0, 0, 0)), (8, 23))
-
-    pygame.display.flip()
-    horloge.tick(30)
-
-pygame.quit()
+if __name__ == "__main__":
+    Application().lancer()
