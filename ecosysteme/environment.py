@@ -70,6 +70,8 @@ def placer_lacs(terrain_sec, relief, part_eau):
 
 def mettre_a_jour_part_eau(part_eau, meteo):
     ecart = PART_EAU_CIBLE[meteo] - part_eau
+    if meteo == Meteo.NORMALE and ecart > 0:
+        return part_eau    # seule la pluie peut remplir les lacs
     return part_eau + np.clip(ecart, -VITESSE_LACS, VITESSE_LACS)
 
 
