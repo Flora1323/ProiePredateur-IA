@@ -3,9 +3,10 @@ import numpy as np
 ARIDE = 0
 PRAIRIE = 1
 FORET = 2
+EAU = 3
 
-NOURRITURE_MAX = np.array([20, 60, 100])   # aride, prairie, forêt
-VITESSE_REPOUSSE = np.array([0.1, 0.3, 0.6])  # vitesse de repousse initiale : ([0.5, 1, 2]), je change pour les tests
+NOURRITURE_MAX = np.array([20, 60, 100, 0])   # aride, prairie, forêt
+VITESSE_REPOUSSE = np.array([0.1, 0.3, 0.6, 0])  # vitesse de repousse initiale : ([0.5, 1, 2]), je change pour les tests
 
 
 def creer_terrain(largeur, hauteur):
@@ -13,17 +14,8 @@ def creer_terrain(largeur, hauteur):
     return terrain
 
 
-def creer_terrain_lisse(largeur, hauteur, passes=5):
-    bruit = np.random.rand(hauteur, largeur)
-
-    for _ in range(passes):
-        bruit = (
-            bruit
-            + np.roll(bruit, 1, axis=0)
-            + np.roll(bruit, -1, axis=0)
-            + np.roll(bruit, 1, axis=1)
-            + np.roll(bruit, -1, axis=1)
-        ) / 5
+def creer_terrain_lisse(largeur, hauteur, passes=5, part_eau=0.06): # 6% de la carte est de l'eau
+    bruit = lisser(np.random.rand(hauteur, largeur), passes)
 
     seuil_bas = np.percentile(bruit, 30)
     seuil_haut = np.percentile(bruit, 70)
@@ -31,6 +23,12 @@ def creer_terrain_lisse(largeur, hauteur, passes=5):
     terrain = np.zeros((hauteur, largeur), dtype=int)
     terrain[bruit > seuil_bas] = PRAIRIE
     terrain[bruit > seuil_haut] = FORET
+
+    # Lacs : un second bruit, indépendant, plus lissé pour faire de gros blocs
+    bruit_lacs = lisser(np.random.rand(hauteur, largeur), 8)
+    seuil_lacs = np.percentile(bruit_lacs, part_eau * 100)
+    terrain[bruit_lacs < seuil_lacs] = EAU
+
     return terrain
 
 
@@ -45,6 +43,16 @@ def faire_repousser(nourriture, terrain, facteur_meteo=1.0):
     nourriture = np.minimum(nourriture + vitesse, maximums)
     return nourriture
 
+def lisser(bruit, passes):
+    for _ in range(passes):
+        bruit = (
+            bruit
+            + np.roll(bruit, 1, axis=0)
+            + np.roll(bruit, -1, axis=0)
+            + np.roll(bruit, 1, axis=1)
+            + np.roll(bruit, -1, axis=1)
+        ) / 5
+    return bruit
 
 if __name__ == "__main__":
     terrain = creer_terrain_lisse(10, 5)

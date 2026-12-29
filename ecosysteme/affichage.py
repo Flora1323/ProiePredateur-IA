@@ -2,7 +2,7 @@ import random
 import pygame
 from environment import (
     creer_terrain_lisse, ARIDE, PRAIRIE, FORET,
-    creer_nourriture, faire_repousser, NOURRITURE_MAX,
+    creer_nourriture, faire_repousser, NOURRITURE_MAX, EAU
 )
 from agents import (
     Lapin, Renard
@@ -12,12 +12,14 @@ COULEURS = {
     ARIDE: (210, 180, 120),
     PRAIRIE: (120, 200, 80),
     FORET: (30, 110, 40),
+    EAU: (40, 110, 200),
 }
 
 COULEURS_VIDE = {
     ARIDE: (225, 205, 165),
     PRAIRIE: (190, 190, 140),
     FORET: (150, 160, 120),
+    EAU: (40, 110, 200),
 }
 
 TAILLE_CASE = 12
@@ -25,7 +27,7 @@ LARGEUR = 60
 HAUTEUR = 40
 
 
-def melanger(c1, c2, ratio):
+def melanger(c1, c2, ratio): ## permet de définir la couleur que l'on veut afficher en fonction de la quantité de nourriture présente sur la case et couleur lapin/renard
     return (
         int(c1[0] + (c2[0] - c1[0]) * ratio),
         int(c1[1] + (c2[1] - c1[1]) * ratio),
@@ -79,7 +81,8 @@ while en_cours:
     for y in range(HAUTEUR):
         for x in range(LARGEUR):
             type_terrain = terrain[y, x]
-            ratio = nourriture[y, x] / NOURRITURE_MAX[type_terrain]
+            maximum = NOURRITURE_MAX[type_terrain]
+            ratio = nourriture[y, x] / maximum if maximum > 0 else 0
             couleur = melanger(COULEURS_VIDE[type_terrain], COULEURS[type_terrain], ratio)
             pygame.draw.rect(fenetre, couleur, (x * TAILLE_CASE, y * TAILLE_CASE, TAILLE_CASE, TAILLE_CASE))
 
