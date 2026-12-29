@@ -5,9 +5,10 @@ import numpy as np
 ARIDE = 0
 PRAIRIE = 1
 FORET = 2
+EAU = 3
 
-NOURRITURE_MAX = np.array([20, 60, 100])   # aride, prairie, forêt
-VITESSE_REPOUSSE = np.array([0.1, 0.3, 0.6])  # vitesse de repousse initiale : ([0.5, 1, 2]), je change pour les tests
+NOURRITURE_MAX = np.array([20, 60, 100, 0])   # aride, prairie, forêt
+VITESSE_REPOUSSE = np.array([0.1, 0.3, 0.6, 0])  # vitesse de repousse initiale : ([0.5, 1, 2]), je change pour les tests
 
 ## Classe Meteo pour gerer les variations selon un type de météo (pluie, normale, sécheresse)
 class Meteo(Enum):
@@ -33,17 +34,19 @@ def creer_terrain(largeur, hauteur):
     return terrain
 
 
-def creer_terrain_lisse(largeur, hauteur, passes=5):
-    bruit = np.random.rand(hauteur, largeur)
+PART_EAU_NORMALE = 0.06    # 6 % de la carte
+VITESSE_LACS = 0.0002      # variation maximale par image
 
-    for _ in range(passes):
-        bruit = (
-            bruit
-            + np.roll(bruit, 1, axis=0)
-            + np.roll(bruit, -1, axis=0)
-            + np.roll(bruit, 1, axis=1)
-            + np.roll(bruit, -1, axis=1)
-        ) / 5
+# Part de la carte en eau vers laquelle on tend selon la météo
+PART_EAU_CIBLE = {
+    Meteo.PLUIE: 0.12,
+    Meteo.NORMALE: PART_EAU_NORMALE,
+    Meteo.SECHERESSE: 0.01,
+}
+
+
+def creer_terrain_lisse(largeur, hauteur, passes=5):
+    bruit = lisser(np.random.rand(hauteur, largeur), passes)
 
     seuil_bas = np.percentile(bruit, 30)
     seuil_haut = np.percentile(bruit, 70)
@@ -52,6 +55,24 @@ def creer_terrain_lisse(largeur, hauteur, passes=5):
     terrain[bruit > seuil_bas] = PRAIRIE
     terrain[bruit > seuil_haut] = FORET
     return terrain
+
+
+def creer_relief(largeur, hauteur):
+    return lisser(np.random.rand(hauteur, largeur), 8)
+
+
+def placer_lacs(terrain_sec, relief, part_eau):
+    terrain = terrain_sec.copy()
+    seuil = np.percentile(relief, part_eau * 100)
+    terrain[relief < seuil] = EAU
+    return terrain
+
+
+def mettre_a_jour_part_eau(part_eau, meteo):
+    ecart = PART_EAU_CIBLE[meteo] - part_eau
+    if meteo == Meteo.NORMALE and ecart > 0:
+        return part_eau    # seule la pluie peut remplir les lacs
+    return part_eau + np.clip(ecart, -VITESSE_LACS, VITESSE_LACS)
 
 
 def creer_nourriture(terrain):
@@ -108,6 +129,16 @@ def faire_repousser(
     nourriture = np.minimum(nourriture + vitesse, maximums)
     return nourriture
 
+def lisser(bruit, passes):
+    for _ in range(passes):
+        bruit = (
+            bruit
+            + np.roll(bruit, 1, axis=0)
+            + np.roll(bruit, -1, axis=0)
+            + np.roll(bruit, 1, axis=1)
+            + np.roll(bruit, -1, axis=1)
+        ) / 5
+    return bruit
 
 if __name__ == "__main__":
     terrain = creer_terrain_lisse(10, 5)
